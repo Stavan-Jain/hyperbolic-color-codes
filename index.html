@@ -1,0 +1,664 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Semi-hyperbolic color codes</title>
+<style>
+  :root {
+    --bg: #f6f6f3; --panel: #ffffff; --ink: #1c1d21; --muted: #6b6e78; --line: #dcdcd6;
+    --accent: #2f5fd0; --sel: #e7edfb; --warn: #a2461b;
+    --red: #e06c5c; --green: #62b37f; --blue: #5c93dc; --rim: #8a9192; --edge: rgba(20, 22, 30, .6);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #141518; --panel: #1d1f24; --ink: #ececf0; --muted: #9a9daa; --line: #33363f;
+      --accent: #8fb0ff; --sel: #283350; --warn: #f0a070;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+    font: 15px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
+  main { max-width: 1180px; margin: 0 auto; padding: 28px 24px 40px; display: grid;
+    grid-template-columns: 360px minmax(0, 1fr); gap: 28px; align-items: start; }
+  @media (max-width: 860px) { main { grid-template-columns: 1fr; } }
+  h1 { font-size: 20px; margin: 0 0 4px; font-weight: 650; }
+  .lede { color: var(--muted); margin: 0 0 22px; }
+  .lede a { color: var(--accent); }
+  section { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px;
+    margin-bottom: 14px; }
+  h2 { font-size: 12px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted);
+    margin: 0 0 10px; font-weight: 600; }
+  .rst { display: flex; gap: 8px; align-items: end; }
+  .rst label { flex: 1; font-size: 12px; color: var(--muted); }
+  input[type=number] { width: 100%; font: inherit; font-variant-numeric: tabular-nums; padding: 7px 8px;
+    margin-top: 3px; border: 1px solid var(--line); border-radius: 7px; background: var(--bg); color: var(--ink); }
+  input:focus-visible, button:focus-visible, tr:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .hint { color: var(--muted); font-size: 13px; margin: 9px 0 0; min-height: 1.4em; }
+  .hint.err { color: var(--warn); }
+  .scroll { max-height: 330px; overflow: auto; border: 1px solid var(--line); border-radius: 7px; }
+  table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; font-size: 14px; }
+  th { position: sticky; top: 0; background: var(--panel); text-align: right; font-weight: 600; font-size: 12px;
+    color: var(--muted); padding: 6px 10px; border-bottom: 1px solid var(--line); }
+  td { text-align: right; padding: 5px 10px; white-space: nowrap; }
+  th:last-child, td:last-child { text-align: left; color: var(--muted); white-space: normal; width: 60%; }
+  tbody tr { cursor: pointer; }
+  tbody tr:hover { background: var(--bg); }
+  tbody tr.on { background: var(--sel); }
+  .stepper { display: flex; align-items: center; gap: 10px; }
+  .stepper button { width: 34px; height: 34px; border-radius: 7px; border: 1px solid var(--line);
+    background: var(--bg); color: var(--ink); font: inherit; font-size: 18px; cursor: pointer; }
+  .stepper button:disabled { opacity: .4; cursor: default; }
+  .stepper output { font-size: 20px; font-weight: 600; min-width: 1.5em; text-align: center;
+    font-variant-numeric: tabular-nums; }
+  .params { font: 600 clamp(28px, 5vw, 46px)/1.1 "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+    letter-spacing: -.01em; margin: 2px 0 6px; font-variant-numeric: tabular-nums; }
+  .params .pending { color: var(--muted); font-weight: 400; }
+  .what { color: var(--muted); margin: 0 0 14px; }
+  .what:empty { display: none; }
+  .params { margin-bottom: 14px; }
+  .what.err { color: var(--warn); }
+  .stage { position: relative; width: 100%; max-width: 720px; margin: 0 auto; aspect-ratio: 1; }
+  canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+  #over { pointer-events: none; }
+  .under { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; color: var(--muted); font-size: 13px; }
+  .toggles { display: flex; flex-wrap: wrap; gap: 6px 22px; }
+  .under input:disabled + span { color: var(--muted); }
+  .under label { display: flex; align-items: center; gap: 7px; color: var(--ink); }
+  .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: #fff;
+    border: 2px solid #111; vertical-align: -1px; }
+</style>
+</head>
+<body>
+<main>
+  <div>
+    <h1>Semi-hyperbolic color codes</h1>
+    <p class="lede">Choose a triangle group, a normal subgroup and a side length.
+      The codes are those of <a href="https://arxiv.org/abs/2610.03682">arXiv:2610.03682</a>;
+      distances are computed in your browser.</p>
+
+    <section>
+      <h2>Triangle group (r, s, t)</h2>
+      <div class="rst">
+        <label>r <input id="r" type="number" min="2" max="8" value="4"></label>
+        <label>s <input id="s" type="number" min="2" max="8" value="4"></label>
+        <label>t <input id="t" type="number" min="2" max="8" value="4"></label>
+      </div>
+      <p class="hint" id="typeHint"></p>
+    </section>
+
+    <section>
+      <h2>Normal subgroup Γ</h2>
+      <div class="scroll">
+        <table>
+          <thead><tr><th>|G|</th><th>k</th><th>surface</th></tr></thead>
+          <tbody id="rows"></tbody>
+        </table>
+      </div>
+      <p class="hint" id="catHint"></p>
+    </section>
+
+    <section>
+      <h2>Side length L</h2>
+      <div class="stepper">
+        <button id="less" aria-label="Decrease L">−</button>
+        <output id="Lout">2</output>
+        <button id="more" aria-label="Increase L">+</button>
+        <span class="hint" id="LHint" style="margin: 0"></span>
+      </div>
+    </section>
+  </div>
+
+  <div>
+    <section>
+      <div class="params" id="params">[[n, k, d]]</div>
+      <p class="what" id="what"></p>
+      <div class="stage"><canvas id="disk" aria-label="The code drawn in the hyperbolic disk"></canvas><canvas id="over"></canvas></div>
+      <div class="under">
+        <div class="toggles">
+          <label><input type="checkbox" id="showDomain" checked> <span id="domainLabel">one copy of the surface</span></label>
+          <label><input type="checkbox" id="showLogical" checked> <span class="dot"></span>
+            <span id="logicalLabel">a minimum-weight logical operator</span></label>
+        </div>
+        <span id="caption"></span>
+      </div>
+    </section>
+  </div>
+</main>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const state = { key: null, type: null, tilings: [], hash: null, L: 2, tab: null, tabFor: null,
+                result: null, codeTimer: null, seq: 0,
+                geo: null, hover: null, hit: { x: [], y: [], id: [], r: [] }, lines: [] };
+const LMAX = 8, NMAX = 250000;
+
+// The catalog is static: data/<r>_<s>_<t>.json lists the tilings of a type and
+// data/<r>_<s>_<t>/<hash>.bin holds one tiling's generator permutations
+// (16-bit integers, zlib-compressed).  Distances are computed by engine.js in
+// a web worker.
+
+async function fetchTab(key, hash) {
+  const res = await fetch("data/" + key.replace(/,/g, "_") + "/" + hash + ".bin");
+  if (!res.ok) throw new Error("Could not load this tiling.");
+  const bytes = await new Response(res.body.pipeThrough(new DecompressionStream("deflate"))).arrayBuffer();
+  return new Uint16Array(bytes);
+}
+
+const results = new Map();
+let worker = null, busy = false;
+
+function compute(id, tab, L, done) {
+  if (busy) { worker.terminate(); worker = null; }
+  if (!worker) worker = new Worker("engine.js");
+  busy = true;
+  worker.onmessage = ev => { if (ev.data.id === id) { busy = false; done(ev.data); } };
+  worker.onerror = ev => { busy = false; worker = null; done({ error: ev.message || "The computation failed." }); };
+  worker.postMessage({ id, tab, L });
+}
+
+// ------------------------------------------------------------------ catalog
+
+function surface(row) {
+  return row.ori ? "genus " + row.k / 4 : "non-orientable, " + row.k / 2 + " crosscaps";
+}
+
+function renderRows() {
+  const body = $("rows");
+  body.textContent = "";
+  for (const row of state.tilings) {
+    const tr = document.createElement("tr");
+    tr.tabIndex = 0;
+    tr.dataset.hash = row.hash;
+    if (row.hash === state.hash) tr.className = "on";
+    const cells = [row.order.toLocaleString("en-US"), row.k.toLocaleString("en-US"),
+                   surface(row) + (row.source === "fiber" ? " · fiber product" : "")];
+    for (const c of cells) { const td = document.createElement("td"); td.textContent = c; tr.appendChild(td); }
+    body.appendChild(tr);
+  }
+}
+
+function pick(e) {
+  const tr = e.target.closest("tr[data-hash]");
+  if (!tr || (e.type === "keydown" && e.key !== "Enter" && e.key !== " ")) return;
+  e.preventDefault();
+  select(tr.dataset.hash);
+}
+$("rows").addEventListener("click", pick);
+$("rows").addEventListener("keydown", pick);
+
+async function loadCatalog() {
+  const vals = ["r", "s", "t"].map(id => +$(id).value), stale = () => vals.some((x, i) => x !== +$("rst"[i]).value);
+  const hint = $("typeHint"), cat = $("catHint");
+  const clear = () => { state.tilings = []; state.key = null; state.hash = null; renderRows(); cat.textContent = ""; };
+  const type = [...vals].sort((a, b) => a - b), [r, s, t] = type;
+  let problem = null;
+  if (vals.some(x => !Number.isInteger(x) || x < 2)) problem = "r, s and t must be integers, at least 2.";
+  else if (r * s + s * t + r * t >= r * s * t)
+    problem = "(" + type.join(", ") + ") is not hyperbolic: 1/r + 1/s + 1/t must be below 1.";
+  if (problem) { hint.textContent = problem; hint.className = "hint err"; clear(); showCode(); return; }
+  hint.className = "hint";
+  hint.textContent = "The " + type.map(x => 2 * x).join(".") + " tiling: checks of weight "
+    + [...new Set(type.map(x => 2 * x))].join(", ") + " at the corners.";
+  let data = null;
+  try {
+    const res = await fetch("data/" + type.join("_") + ".json");
+    if (res.ok) data = await res.json();
+  } catch (e) { /* treated as missing */ }
+  if (stale()) return;
+  if (!data) {
+    clear();
+    cat.textContent = "This type is not in the catalog, which covers r, s and t from 2 to 8.";
+    cat.className = "hint err";
+    showCode();
+    return;
+  }
+  state.key = data.key; state.type = data.type; state.tilings = data.tilings; state.hash = null;
+  renderRows();
+  const nFiber = data.tilings.filter(x => x.source === "fiber").length, nLins = data.tilings.length - nFiber;
+  cat.className = "hint";
+  cat.textContent = nLins + " tiling" + (nLins === 1 ? "" : "s") + " with |G| ≤ " + data.maxidx.toLocaleString("en-US") + "."
+    + (nFiber ? " Larger ones below are fiber products of these (" + nFiber + ")." : "");
+  if (state.tilings.length) select(state.tilings[0].hash);
+  else showCode();
+}
+
+let typeTimer = null;
+for (const id of ["r", "s", "t"]) $(id).addEventListener("input", () => {
+  clearTimeout(typeTimer);
+  typeTimer = setTimeout(loadCatalog, 350);
+});
+
+// ------------------------------------------------------------------ the code
+
+function select(hash) {
+  state.hash = hash;
+  for (const tr of $("rows").children) tr.className = tr.dataset.hash === hash ? "on" : "";
+  const row = state.tilings.find(x => x.hash === hash);
+  while (state.L > 1 && row.order * state.L * state.L > NMAX) state.L--;
+  showCode();
+}
+
+function setL(L) { state.L = L; showCode(); }
+$("less").addEventListener("click", () => setL(state.L - 1));
+$("more").addEventListener("click", () => setL(state.L + 1));
+$("showLogical").addEventListener("change", draw);
+
+function header(n, k, d, pending) {
+  const p = $("params");
+  p.textContent = "[[" + n + ", " + k + ", ";
+  const span = document.createElement("span");
+  span.textContent = d;
+  if (pending) span.className = "pending";
+  p.appendChild(span);
+  p.appendChild(document.createTextNode("]]"));
+}
+
+function showCode() {
+  clearInterval(state.codeTimer);
+  const row = state.tilings.find(x => x.hash === state.hash);
+  $("Lout").textContent = state.L;
+  $("less").disabled = state.L <= 1;
+  $("more").disabled = !row || state.L >= LMAX || row.order * (state.L + 1) ** 2 > NMAX;
+  $("LHint").textContent = row ? "each triangle is cut into " + state.L * state.L : "";
+  const what = $("what");
+  what.className = "what";
+  what.textContent = "";
+  state.result = null;
+  state.hover = null;
+  const seq = ++state.seq;
+  if (!row) {
+    $("params").textContent = "[[n, k, d]]";
+    draw();
+    return;
+  }
+  const key = state.key, hash = state.hash, L = state.L, n = row.order * L * L, id = [key, hash, L].join("|");
+  const fail = msg => { header(n, row.k, "?", true); what.textContent = msg; what.className = "what err"; };
+  const show = res => {
+    state.result = res;
+    if (res.d !== null) header(res.n, res.k, res.d, false);
+    else if (res.status === "k=0") { header(res.n, res.k, "–", true); what.textContent = "No logical qubits."; }
+    else {
+      header(res.n, res.k, res.range[0] + "–" + res.range[1], true);
+      what.textContent = "The distance was not settled within the time limit; it lies in this range.";
+      what.className = "what err";
+    }
+    draw();
+  };
+  const start = tab => {
+    if (results.has(id)) return show(results.get(id));
+    const t0 = Date.now();
+    state.codeTimer = setInterval(() => {
+      const secs = (Date.now() - t0) / 1000;
+      if (secs >= 1) what.textContent = "Computing the distance… " + secs.toFixed(0) + " s";
+    }, 250);
+    compute(id, tab, L, msg => {
+      if (msg.result) results.set(id, Object.assign(msg.result, { hash }));
+      if (seq !== state.seq) return;
+      clearInterval(state.codeTimer);
+      what.textContent = "";
+      if (msg.error) fail(msg.error); else show(msg.result);
+    });
+  };
+  header(n, row.k, "…", true);
+  if (state.tabFor === key + hash) start(state.tab);
+  else {
+    state.tab = null;
+    fetchTab(key, hash).then(tab => {
+      if (seq !== state.seq) return;
+      state.tab = tab; state.tabFor = key + hash;
+      draw();
+      start(tab);
+    }).catch(e => { if (seq === state.seq) fail(e.message); });
+  }
+  draw();
+}
+
+// ------------------------------------------------------------------ picture
+// Hyperboloid model: points (x, y, w) with w^2 - x^2 - y^2 = 1.  Corner V_m of
+// the base triangle has angle pi / type[m]; side a joins V0 V2, b joins V0 V1,
+// c joins V1 V2; the triangle across side x of triangle g is g.x.
+
+const mdot = (u, v) => u[0] * v[0] + u[1] * v[1] - u[2] * v[2];
+
+function reflect(p, a, b) {
+  const n = [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], -(a[0] * b[1] - a[1] * b[0])];
+  const k = 2 * mdot(p, n) / mdot(n, n);
+  return [p[0] - k * n[0], p[1] - k * n[1], p[2] - k * n[2]];
+}
+
+function baseTriangle(type) {
+  const ang = type.map(x => Math.PI / x);
+  const side = (i, j, k) => Math.acosh((Math.cos(ang[k]) + Math.cos(ang[i]) * Math.cos(ang[j]))
+    / (Math.sin(ang[i]) * Math.sin(ang[j])));
+  // the corner of largest weight goes to the centre
+  const c = type.indexOf(Math.max(...type)), p = (c + 1) % 3, q = (c + 2) % 3;
+  const dp = side(c, p, q), dq = side(c, q, p);
+  const v = [];
+  v[c] = [0, 0, 1];
+  v[p] = [Math.sinh(dp), 0, Math.cosh(dp)];
+  v[q] = [Math.sinh(dq) * Math.cos(ang[c]), Math.sinh(dq) * Math.sin(ang[c]), Math.cosh(dq)];
+  return v;
+}
+
+const MOVES = [[0, 2, 1], [0, 1, 2], [1, 2, 0]];   // side x: fixed corners, moved corner
+const WRAPMAX = 64;                                // largest k whose surface is drawn as one copy
+
+function across(T, x) {
+  const [f1, f2, m] = MOVES[x], v = T.v.slice();
+  v[m] = reflect(T.v[m], T.v[f1], T.v[f2]);
+  return v;
+}
+
+function centre(v) {   // centroid in the disk, and cosh of its distance from the origin
+  const x = v[0][0] + v[1][0] + v[2][0], y = v[0][1] + v[1][1] + v[2][1], w = v[0][2] + v[1][2] + v[2][2];
+  const n = Math.sqrt(w * w - x * x - y * y);
+  return [x / (w + n), y / (w + n), w / n];
+}
+
+// One copy of the surface: a connected set of triangles, one for each group
+// element, grown outward from the centre (nearest triangle first).
+function domain(type, tab, order) {
+  const first = { v: baseTriangle(type), g: 0, dom: true };
+  const dom = new Map([[0, first]]), frontier = [];
+  const offer = T => {
+    for (let x = 0; x < 3; x++) {
+      const g = tab[3 * T.g + x];
+      if (!dom.has(g)) { const v = across(T, x); frontier.push({ v, g, h: centre(v)[2] }); }
+    }
+  };
+  offer(first);
+  while (dom.size < order && frontier.length) {
+    let b = 0;
+    for (let i = 1; i < frontier.length; i++) if (frontier[i].h < frontier[b].h) b = i;
+    const c = frontier[b];
+    frontier[b] = frontier[frontier.length - 1];
+    frontier.pop();
+    if (dom.has(c.g)) continue;
+    const T = { v: c.v, g: c.g, dom: true };
+    dom.set(c.g, T);
+    offer(T);
+  }
+  return dom;
+}
+
+const cols = v => [v[0][0], v[1][0], v[2][0], v[0][1], v[1][1], v[2][1], v[0][2], v[1][2], v[2][2]];
+
+function inv3(m) {
+  const [a, b, c, d, e, f, g, h, i] = m, det = a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g);
+  return [e * i - f * h, c * h - b * i, b * f - c * e, f * g - d * i, a * i - c * g, c * d - a * f,
+          d * h - e * g, b * g - a * h, a * e - b * d].map(x => x / det);
+}
+
+function mul3(p, q) {
+  const out = [];
+  for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++)
+    out.push(p[3 * i] * q[j] + p[3 * i + 1] * q[3 + j] + p[3 * i + 2] * q[6 + j]);
+  return out;
+}
+
+// The isometry taking triangle D to triangle N (an element of Gamma), as a key.
+const deck = (D, N) => mul3(cols(N), inv3(cols(D))).map(x => Math.round(x * 50) + 0).join(",");
+
+// Boundary sides of the domain.  The triangle across side x of T is a copy of
+// the domain triangle D = T.x, so side x of T is glued to side x of D.  Sides
+// glued by the same element of Gamma (or its inverse) form one group.
+function gluing(dom, tab) {
+  const sides = [], groupOf = new Map();
+  let groups = 0;
+  for (const T of dom.values()) for (let x = 0; x < 3; x++) {
+    const D = dom.get(tab[3 * T.g + x]), N = across(T, x);
+    const p = centre(N), q = centre(D.v);
+    if (Math.hypot(p[0] - q[0], p[1] - q[1]) < 1e-7) continue;      // D itself: an inner side
+    const half = deck(D.v, N);
+    if (!groupOf.has(half)) { groupOf.set(half, groups); groupOf.set(deck(T.v, across(D, x)), groups); groups++; }
+    sides.push({ T, x, half, group: groupOf.get(half) });
+  }
+  return sides;
+}
+
+function patch(type, tab, dom) {
+  const area = Math.PI * (1 - type.reduce((acc, x) => acc + 1 / x, 0));
+  const rho = Math.min(0.992, Math.sqrt(6000 * area / (4 * Math.PI + 6000 * area)));
+  const keyOf = c => Math.round(c[0] * 1e6) + "," + Math.round(c[1] * 1e6);
+  const out = dom ? [...dom.values()] : [{ v: baseTriangle(type), g: 0 }];
+  const seen = new Set(out.map(T => keyOf(centre(T.v))));
+  for (let i = 0; i < out.length && out.length < 9000 + (dom ? dom.size : 0); i++) {
+    const T = out[i];
+    for (let x = 0; x < 3; x++) {
+      const v = across(T, x), c = centre(v);
+      if (c[0] * c[0] + c[1] * c[1] > rho * rho) continue;
+      const k = keyOf(c);
+      if (seen.has(k)) continue;
+      seen.add(k);
+      out.push({ v, g: tab ? tab[3 * T.g + x] : 0 });
+    }
+  }
+  return out;
+}
+
+function geometry(tab, wrap, order) {
+  const id = [state.key, state.hash, !!tab, wrap].join("|");
+  if (state.geo && state.geo.id === id) return state.geo;
+  const dom = wrap ? domain(state.type, tab, order) : null;
+  state.geo = { id, tris: patch(state.type, tab, dom), sides: dom ? gluing(dom, tab) : [] };
+  return state.geo;
+}
+
+function fineTriangles(L) {
+  // local qubit index and corner coordinates, in the order of hyp.py
+  const out = [];
+  for (let i0 = 0; i0 < L; i0++) for (let i1 = 0; i1 < L - i0; i1++) {
+    const p = [i0, i1, L - 1 - i0 - i1];
+    out.push([[p[0] + 1, p[1], p[2]], [p[0], p[1] + 1, p[2]], [p[0], p[1], p[2] + 1]]);
+  }
+  for (let i0 = 0; i0 < L - 1; i0++) for (let i1 = 0; i1 < L - 1 - i0; i1++) {
+    const p = [i0, i1, L - 2 - i0 - i1];
+    out.push([[p[0], p[1] + 1, p[2] + 1], [p[0] + 1, p[1], p[2] + 1], [p[0] + 1, p[1] + 1, p[2]]]);
+  }
+  return out;
+}
+
+// One Path2D with tens of thousands of subpaths is quadratic to build in
+// Chromium, so shapes are collected in batches of a few hundred.
+function batch() {
+  const paths = [];
+  let n = 250;
+  return { paths, next() { if (++n > 250) { paths.push(new Path2D()); n = 1; } return paths[paths.length - 1]; } };
+}
+
+const sideName = g => String.fromCharCode(97 + g % 26) + (g < 26 ? "" : Math.floor(g / 26));
+const sideColor = g => "hsl(" + Math.round((g * 137.508 + 28) % 360) + " 85% "
+  + (window.matchMedia("(prefers-color-scheme: dark)").matches ? 70 : 34) + "%)";
+
+function draw() {
+  const canvas = $("disk"), over = $("over"), box = canvas.parentElement.getBoundingClientRect();
+  const dpr = window.devicePixelRatio || 1, size = Math.round(box.width);
+  if (!size) return;
+  canvas.width = canvas.height = over.width = over.height = size * dpr;
+  const ctx = canvas.getContext("2d");
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const css = getComputedStyle(document.documentElement), color = name => css.getPropertyValue(name);
+  const R = size / 2 - 2, cx = size / 2, cy = size / 2;
+  const row = state.tilings.find(x => x.hash === state.hash);
+  const tab = state.tabFor === state.key + state.hash ? state.tab : null;
+  const fits = !!row && row.k <= WRAPMAX;
+  const wrap = fits && !!tab && $("showDomain").checked;
+  $("showDomain").disabled = !fits;
+  $("domainLabel").textContent = "one copy of the surface" + (row && !fits ? " (too large to show here)" : "");
+  $("caption").textContent = "Qubits are vertices, checks are faces. " + (wrap
+    ? "The bright patch is the whole surface."
+    : "The closed surface is shown unfolded. Hover a qubit to see its copies.");
+  ctx.beginPath(); ctx.arc(cx, cy, R, 0, 2 * Math.PI);
+  ctx.fillStyle = color(wrap ? "--bg" : "--rim"); ctx.fill();
+  state.hit = { x: [], y: [], id: [], r: [] };
+  state.lines = [];
+  if (!row || !state.type) { drawOver(); return; }
+  const L = state.L, fine = fineTriangles(L), per = L * L, whole1 = [[[L, 0, 0], [0, L, 0], [0, 0, L]]];
+  const res = state.result;
+  const support = tab && res && res.support && res.L === L && res.hash === state.hash && $("showLogical").checked
+    ? new Set(res.support) : null;
+  $("showLogical").disabled = !(res && res.support);
+  $("logicalLabel").textContent = res && res.support ? "a logical operator of weight " + res.d
+    : "a minimum-weight logical operator";
+  const geo = geometry(tab, wrap, row.order);
+  // index 0: the bright copy (or everything); index 1: the dimmed rest
+  const fills = [0, 1].map(() => [batch(), batch(), batch()]);
+  const edges = [0, 1].map(() => [batch(), batch(), batch()]);
+  const dots = [], hit = state.hit;
+  const project = (x, y, w) => { const s = w + Math.sqrt(w * w - x * x - y * y); return [cx + R * x / s, cy - R * y / s]; };
+  ctx.save();
+  ctx.beginPath(); ctx.arc(cx, cy, R, 0, 2 * Math.PI); ctx.clip();
+  for (const T of geo.tris) {
+    const [A, B, C] = T.v, dim = wrap && !T.dom ? 1 : 0;
+    const pt = b => project(b[0] * A[0] + b[1] * B[0] + b[2] * C[0], b[0] * A[1] + b[1] * B[1] + b[2] * C[1],
+                            b[0] * A[2] + b[1] * B[2] + b[2] * C[2]);
+    const a = pt([1, 0, 0]), b = pt([0, 1, 0]), c = pt([0, 0, 1]);
+    const whole = Math.max(Math.hypot(a[0] - b[0], a[1] - b[1]), Math.hypot(b[0] - c[0], b[1] - c[1]),
+                           Math.hypot(c[0] - a[0], c[1] - a[1]));
+    if (whole < 1.8) continue;
+    // too small to show the fine triangles: draw the base triangle alone
+    const coarse = whole / L < 1.8, list = coarse ? whole1 : fine, px = coarse ? whole : whole / L;
+    const m = px > 80 ? 10 : px > 30 ? 5 : px > 12 ? 2 : 1;
+    const run = (path, p, q) => {            // geodesic from p to q, p excluded
+      for (let i = 1; i <= m; i++) {
+        const u = i / m, z = pt([p[0] + u * (q[0] - p[0]), p[1] + u * (q[1] - p[1]), p[2] + u * (q[2] - p[2])]);
+        path.lineTo(z[0], z[1]);
+      }
+    };
+    const width = px > 40 ? 2 : px > 14 ? 1 : 0;
+    for (let f = 0; f < list.length; f++) {
+      const v = list[f];
+      const mid = [0, 1, 2].map(i => { const j = (i + 1) % 3; return [(v[i][0] + v[j][0]) / 2, (v[i][1] + v[j][1]) / 2, (v[i][2] + v[j][2]) / 2]; });
+      const g = [(v[0][0] + v[1][0] + v[2][0]) / 3, (v[0][1] + v[1][1] + v[2][1]) / 3, (v[0][2] + v[1][2] + v[2][2]) / 3];
+      const zg = pt(g);
+      for (let i = 0; i < 3; i++) {
+        const col = (((v[i][0] - v[i][1]) % 3) + 3) % 3, path = fills[dim][col].next(), z = pt(v[i]);
+        path.moveTo(z[0], z[1]);
+        run(path, v[i], mid[i]); run(path, mid[i], g); run(path, g, mid[(i + 2) % 3]); run(path, mid[(i + 2) % 3], v[i]);
+        path.closePath();
+        if (px > 5) { const e = edges[dim][width].next(), z2 = pt(mid[i]); e.moveTo(z2[0], z2[1]); run(e, mid[i], g); }
+      }
+      if (coarse || !tab) continue;
+      const id = T.g * per + f;
+      if (px > 3) { hit.x.push(zg[0]); hit.y.push(zg[1]); hit.id.push(id); hit.r.push(Math.max(2.2, Math.min(7, px * 0.22))); }
+      if (support && support.has(id)) dots.push([zg[0], zg[1], Math.max(1.3, Math.min(9, px * 0.2)), dim]);
+    }
+  }
+  const cols3 = ["--red", "--green", "--blue"].map(color);
+  ctx.lineJoin = "round";
+  for (const dim of [1, 0]) {
+    ctx.globalAlpha = dim ? 0.2 : 1;
+    for (let i = 0; i < 3; i++) {
+      ctx.fillStyle = ctx.strokeStyle = cols3[i]; ctx.lineWidth = 0.7;
+      for (const path of fills[dim][i].paths) { ctx.fill(path); ctx.stroke(path); }
+    }
+    ctx.strokeStyle = color("--edge");
+    [0.5, 0.9, 1.5].forEach((w, i) => { ctx.lineWidth = w; for (const path of edges[dim][i].paths) ctx.stroke(path); });
+  }
+  ctx.globalAlpha = 1;
+  // the boundary of the copy, coloured and lettered by gluing
+  const labels = new Map();
+  ctx.lineCap = "round";
+  for (const s of geo.sides) {
+    const P = s.T.v[MOVES[s.x][0]], Q = s.T.v[MOVES[s.x][1]];
+    const z0 = project(P[0], P[1], P[2]), z1 = project(Q[0], Q[1], Q[2]);
+    const len = Math.hypot(z0[0] - z1[0], z0[1] - z1[1]), n = Math.max(1, Math.min(16, Math.ceil(len / 6)));
+    const pts = [];
+    for (let i = 0; i <= n; i++) {
+      const u = i / n;
+      pts.push(project(P[0] + u * (Q[0] - P[0]), P[1] + u * (Q[1] - P[1]), P[2] + u * (Q[2] - P[2])));
+    }
+    state.lines.push({ pts, group: s.group });
+    const key = s.group + "|" + s.half, acc = labels.get(key) || { x: 0, y: 0, len: 0, group: s.group };
+    const zm = pts[n >> 1];
+    acc.x += zm[0] * len; acc.y += zm[1] * len; acc.len += len;
+    labels.set(key, acc);
+  }
+  for (const [w, paint] of [[6, () => color("--panel")], [3, sideColor]]) for (const s of state.lines) {
+    ctx.beginPath(); ctx.moveTo(s.pts[0][0], s.pts[0][1]);
+    for (const z of s.pts) ctx.lineTo(z[0], z[1]);
+    ctx.lineWidth = w; ctx.strokeStyle = paint(s.group); ctx.stroke();
+  }
+  for (const [x, y, r, dim] of dots) {
+    ctx.globalAlpha = dim ? 0.35 : 1;
+    ctx.beginPath(); ctx.arc(x, y, r, 0, 2 * Math.PI);
+    ctx.fillStyle = "#fff"; ctx.fill();
+    ctx.lineWidth = Math.max(0.8, r * 0.35); ctx.strokeStyle = "#111"; ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+  ctx.font = "600 13px -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif";
+  ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  for (const acc of labels.values()) {
+    if (acc.len < 24) continue;      // short arcs are left to the hover layer
+    let dx = acc.x / acc.len - cx, dy = acc.y / acc.len - cy;
+    const d = Math.hypot(dx, dy) || 1, to = Math.min(d + 15, R - 9);
+    dx *= to / d; dy *= to / d;
+    ctx.lineWidth = 4; ctx.strokeStyle = color("--panel"); ctx.strokeText(sideName(acc.group), cx + dx, cy + dy);
+    ctx.fillStyle = sideColor(acc.group); ctx.fillText(sideName(acc.group), cx + dx, cy + dy);
+  }
+  ctx.restore();
+  drawOver();
+}
+
+// Hover layer: every copy of the qubit under the pointer, or a pair of glued sides.
+function drawOver() {
+  const over = $("over"), dpr = window.devicePixelRatio || 1, ctx = over.getContext("2d");
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, over.width, over.height);
+  const h = state.hover;
+  if (!h) return;
+  ctx.lineCap = ctx.lineJoin = "round";
+  if (h.side !== undefined) {
+    for (const [w, paint] of [[11, "#fff"], [6, sideColor(h.side)]]) for (const s of state.lines) {
+      if (s.group !== h.side) continue;
+      ctx.beginPath(); ctx.moveTo(s.pts[0][0], s.pts[0][1]);
+      for (const z of s.pts) ctx.lineTo(z[0], z[1]);
+      ctx.lineWidth = w; ctx.strokeStyle = paint; ctx.stroke();
+    }
+    return;
+  }
+  const hit = state.hit;
+  for (let i = 0; i < hit.id.length; i++) {
+    if (hit.id[i] !== h.qubit) continue;
+    const r = hit.r[i];
+    ctx.beginPath(); ctx.arc(hit.x[i], hit.y[i], r, 0, 2 * Math.PI);
+    ctx.lineWidth = r * 0.85; ctx.strokeStyle = "#111"; ctx.stroke();
+    ctx.lineWidth = r * 0.42; ctx.strokeStyle = "#ffd84a"; ctx.stroke();
+  }
+}
+
+function hover(e) {
+  let best = null;
+  if (e) {
+    const box = $("disk").getBoundingClientRect(), x = e.clientX - box.left, y = e.clientY - box.top;
+    let d = 8 * 8;
+    for (const s of state.lines) for (const z of s.pts) {
+      const q = (z[0] - x) ** 2 + (z[1] - y) ** 2;
+      if (q < d) { d = q; best = { side: s.group }; }
+    }
+    if (!best) {
+      const hit = state.hit;
+      d = 16 * 16;
+      for (let i = 0; i < hit.id.length; i++) {
+        const q = (hit.x[i] - x) ** 2 + (hit.y[i] - y) ** 2;
+        if (q < d) { d = q; best = { qubit: hit.id[i] }; }
+      }
+    }
+  }
+  const same = (a, b) => a === b || (a && b && a.side === b.side && a.qubit === b.qubit);
+  if (same(best, state.hover)) return;
+  state.hover = best;
+  drawOver();
+}
+$("disk").parentElement.addEventListener("mousemove", hover);
+$("disk").parentElement.addEventListener("mouseleave", () => hover(null));
+$("showDomain").addEventListener("change", draw);
+
+new ResizeObserver(draw).observe($("disk").parentElement);
+window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", draw);
+loadCatalog();
+</script>
+</body>
+</html>
