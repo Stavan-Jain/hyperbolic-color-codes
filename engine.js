@@ -302,7 +302,8 @@ function stringLogical(code, C) {
 // can be linked to gamma within the budget.  Pruning is exact: a partial walk
 // s -> v of length j is kept only if j + r <= limit, r being the length of the
 // shortest v -> s walk that closes it to a nontrivial cycle.
-// Returns the least weight <= w found, or null.
+// Returns { weight, edges }: the least weight <= w found and the cycle (edges
+// of R_C) it sits above, or null.
 
 function cyc(code, C, w, girthC, deadline) {
   const R = restricted(code, C), { ne, eu, ev } = R, ec1 = R.c1, ec2 = R.c2;
@@ -333,7 +334,7 @@ function cyc(code, C, w, girthC, deadline) {
   const bfd = new Int32Array(nv), bfstamp = new Int32Array(nv), bfq = new Int32Array(nv), bq = new Int32Array(nv);
   const touched = new Int32Array(1024), odd = new Int32Array(16), D = new Int32Array(256);
   let ecur = 0, dScur = 0, stamp = 0, bstamp = 0, lim = w, sVtx = 0, e0 = 0, best = INF, nodes = 0;
-  let extBest = INF, extEll = 0, extS = 0, extE0 = 0, extMax = 0;
+  let extBest = INF, extEll = 0, extS = 0, extE0 = 0, extMax = 0, extList = null, bestList = null;
 
   const uf = x => {
     if (ufstamp[x] !== stamp) { ufstamp[x] = stamp; ufp[x] = x; ufcnt[x] = 0; return x; }
@@ -413,7 +414,7 @@ function cyc(code, C, w, girthC, deadline) {
         if (e === extE0) continue;
         comb[extEll + depth] = e;
         const c = evaluate(comb, extEll + depth + 1);
-        if (c < extBest) extBest = c;
+        if (c < extBest) { extBest = c; extList = comb.slice(0, extEll + depth + 1); }
         continue;
       }
       if (onpath2[u] || depth + 2 > extMax) continue;
@@ -462,9 +463,9 @@ function cyc(code, C, w, girthC, deadline) {
       if (u === sVtx) {
         if (e === e0 || depth + 1 > lim || zero) continue;
         pe[depth] = e;
-        let c = evaluate(pe, depth + 1);
-        if (lim - (depth + 1) >= girthC) { const c2 = extended(depth + 1); if (c2 < c) c = c2; }
-        if (c <= lim) { best = c; lim = c - 2; }
+        let c = evaluate(pe, depth + 1), list = null;
+        if (lim - (depth + 1) >= girthC) { const c2 = extended(depth + 1); if (c2 < c) { c = c2; list = extList; } }
+        if (c <= lim) { best = c; bestList = list || pe.slice(0, depth + 1); lim = c - 2; }
         continue;
       }
       if (onpath[u]) continue;
@@ -524,7 +525,109 @@ function cyc(code, C, w, girthC, deadline) {
     if (1 + (same ? d1[v0] : d0[v0]) <= lim) dfs(v0, 1);
     onpath[sVtx] = 0; onpath[v0] = 0;
   }
-  return best < INF ? best : null;
+  return best < INF ? { weight: best, edges: Array.from(bestList) } : null;
+}
+
+// The lightest logical above a cycle of R_C, as a list of qubits, or null.
+//
+// Each edge of R_C is a pair of qubits, one at each end of the dual edge of
+// S_C.  An operator has no syndrome exactly when the edges holding one of its
+// qubits form a cycle of R_C and every C-colored vertex sees an even number of
+// its qubits.  So: take one qubit from every edge of the cycle and both qubits
+// from the edges of a set F, where F joins up the components of the cycle (in
+// S_C) that have an odd number of edges, by shortest paths, pairing them as
+// cheaply as possible; then choose which qubit to take from each cycle edge so
+// that every vertex comes out even.  The weight is |cycle| + 2 |F|.
+function completion(code, C, edges) {
+  const R = restricted(code, C), { off, adjv, adje } = graph(code, C, "S"), { c1, c2, q1, q2 } = R;
+  const par = new Map();
+  const find = x => {
+    if (!par.has(x)) par.set(x, x);
+    let r = x;
+    while (par.get(r) !== r) r = par.get(r);
+    while (par.get(x) !== r) { const y = par.get(x); par.set(x, r); x = y; }
+    return r;
+  };
+  for (const e of edges) { const a = find(c1[e]), b = find(c2[e]); if (a !== b) par.set(b, a); }
+  const members = new Map(), size = new Map();
+  for (const v of [...par.keys()]) { const r = find(v); if (!members.has(r)) members.set(r, []); members.get(r).push(v); }
+  for (const e of edges) { const r = find(c1[e]); size.set(r, (size.get(r) || 0) + 1); }
+  const odd = [...members.keys()].filter(r => size.get(r) & 1), m = odd.length;
+
+  // shortest paths in S_C between the odd components; moving inside a component is free
+  const D = odd.map(() => new Array(m).fill(INF)), reach = odd.map(() => new Array(m).fill(-1)), from = [];
+  for (let i = 0; i < m; i++) {
+    const dist = new Map(), back = new Map(), queue = [];
+    for (const v of members.get(odd[i])) { dist.set(v, 0); queue.push(v); }
+    for (let qh = 0, missing = m - 1; qh < queue.length && missing > 0; qh++) {
+      const v = queue[qh], dv = dist.get(v);
+      for (let p = off[v]; p < off[v + 1]; p++) {
+        const u = adjv[p];
+        if (dist.has(u)) continue;
+        dist.set(u, dv + 1); back.set(u, [v, adje[p]]); queue.push(u);
+        if (!par.has(u)) continue;
+        const r = find(u), j = odd.indexOf(r);
+        if (j >= 0 && j !== i && dv + 1 < D[i][j]) { D[i][j] = dv + 1; reach[i][j] = u; missing--; }
+        for (const z of members.get(r)) if (!dist.has(z)) { dist.set(z, dv + 1); back.set(z, [u, -1]); queue.push(z); }
+      }
+    }
+    from.push(back);
+  }
+  const match = used => {       // cheapest perfect matching of the odd components not yet used
+    let a = 0;
+    while (a < m && (used >> a & 1)) a++;
+    if (a === m) return { cost: 0, pairs: [] };
+    let best = { cost: INF, pairs: null };
+    for (let b = a + 1; b < m; b++) if (!(used >> b & 1) && D[a][b] < INF) {
+      const sub = match(used | 1 << a | 1 << b);
+      if (D[a][b] + sub.cost < best.cost) best = { cost: D[a][b] + sub.cost, pairs: [[a, b], ...sub.pairs] };
+    }
+    return best;
+  };
+  const matching = match(0);
+  if (m > 16 || !matching.pairs) return null;
+  const F = new Set();
+  for (const [i, j] of matching.pairs) for (let z = reach[i][j]; from[i].has(z);) {
+    const [prev, e] = from[i].get(z);
+    if (e >= 0) { if (F.has(e)) F.delete(e); else F.add(e); }
+    z = prev;
+  }
+
+  // which qubit of each cycle edge: a spanning tree of every component, fixed up from the leaves
+  const x = new Set(), odds = new Map(), flip = v => odds.set(v, !odds.get(v));
+  for (const e of F) { x.add(q1[e]); x.add(q2[e]); flip(c1[e]); flip(c2[e]); }   // odds: vertices still odd
+  const take = (e, v) => { x.add(c1[e] === v ? q1[e] : q2[e]); flip(v); };
+  const adj = new Map();
+  for (const e of edges) for (const [v, w] of [[c1[e], c2[e]], [c2[e], c1[e]]]) {
+    if (!adj.has(v)) adj.set(v, []);
+    adj.get(v).push([e, w]);
+  }
+  const usedE = new Set(), seen = new Set();
+  for (const root of adj.keys()) {
+    if (seen.has(root)) continue;
+    const order = [], up = new Map(), stack = [root];
+    seen.add(root);
+    while (stack.length) {
+      const v = stack.pop();
+      order.push(v);
+      for (const [e, w] of adj.get(v)) {
+        if (usedE.has(e)) continue;
+        usedE.add(e);
+        if (seen.has(w)) take(e, c1[e]);                // not in the tree: either end will do
+        else { seen.add(w); up.set(w, [e, v]); stack.push(w); }
+      }
+    }
+    for (let i = order.length - 1; i > 0; i--) {
+      const v = order[i], [e, parent] = up.get(v);
+      take(e, odds.get(v) ? v : parent);
+    }
+    if (odds.get(root)) return null;
+  }
+  // check: no syndrome anywhere
+  const count = new Map();
+  for (const q of x) for (let c = 0; c < 3; c++) { const v = code.tri[3 * q + c]; count.set(v, !count.get(v)); }
+  for (const on of count.values()) if (on) return null;
+  return [...x].sort((a, b) => a - b);
 }
 
 // ---------------------------------------------------------------- one code
@@ -532,7 +635,7 @@ function cyc(code, C, w, girthC, deadline) {
 // Parameters of the code: { n, k, dres, dstring, d, status, range, support }.
 // status is "bounds" (the bounds agree), "solver", "solver-below-string",
 // "open" or "open-timeout" (d is null and `range` holds what is known), or
-// "k=0".  `support` is a logical of weight d when d = dstring.
+// "k=0".  `support` is a logical operator of weight d.
 function analyze(tab, L, secondsPerColor = 60) {
   const code = buildCode(tab, L), res = { n: code.n, k: code.k, L };
   const sres = [0, 1, 2].map(C => systole(code, C, "R")), sshr = [0, 1, 2].map(C => systole(code, C, "S"));
@@ -542,12 +645,13 @@ function analyze(tab, L, secondsPerColor = 60) {
   else if (dres >= dstr) { res.d = dstr; res.status = "bounds"; }
   else {
     const w = dstr - 2, found = [];
-    let exhaustive = 0;
+    let exhaustive = 0, lightest = null;
     try {
       for (let C = 0; C < 3; C++) {
         if (sres[C] > w) { exhaustive++; continue; }
-        const g = girth(code, C), best = cyc(code, C, w, g, Date.now() + 1000 * secondsPerColor);
-        if (best !== null) found.push(best);
+        const g = girth(code, C), hit = cyc(code, C, w, g, Date.now() + 1000 * secondsPerColor);
+        const best = hit ? hit.weight : null;
+        if (hit) { found.push(best); if (!lightest || best < lightest.weight) lightest = { C, ...hit }; }
         // exhaustive for this color if the final budget stayed within two girths of the systole
         const lim = best !== null ? best - 2 : w;
         if (lim - sres[C] < 2 * g || (best !== null && best <= sres[C])) exhaustive++;
@@ -555,6 +659,10 @@ function analyze(tab, L, secondsPerColor = 60) {
       const ub = Math.min(dstr, ...found);
       if (exhaustive >= 2) { res.d = ub; res.status = ub === dstr ? "solver" : "solver-below-string"; }
       else { res.status = "open"; res.range = [dres, ub]; }
+      if (res.d !== null && res.d < dstr) {
+        const x = completion(code, lightest.C, lightest.edges);
+        if (x && x.length === res.d) res.support = x;
+      }
     } catch (e) {
       if (!(e instanceof Timeout)) throw e;
       res.status = "open-timeout"; res.range = [dres, dstr];
@@ -568,7 +676,7 @@ function analyze(tab, L, secondsPerColor = 60) {
 }
 
 if (typeof module !== "undefined" && module.exports) {
-  module.exports = { buildCode, systole, girth, cyc, stringLogical, analyze };
+  module.exports = { buildCode, restricted, systole, girth, cyc, stringLogical, completion, analyze };
 } else if (typeof self !== "undefined") {
   self.onmessage = ev => {
     const { id, tab, L } = ev.data;
